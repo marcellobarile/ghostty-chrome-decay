@@ -2,7 +2,7 @@
 
 > *Your terminal isn't broken. It's just remembering things it shouldn't.*
 
-A small collection of GPU shaders for [Ghostty](https://ghostty.org): VHS rot, signal loss, channel-split static, and three flavors of CRT phosphor glow — green, amber, paper-white. Stack them or run them solo. The glitch layer never touches the row you're typing on.
+A small collection of GPU shaders and themes for [Ghostty](https://ghostty.org): VHS rot, signal loss, channel-split static, monochrome CRT phosphors (green, amber, paper-white), and a vibrant color CRT with procedural ambient ASCII art that preserves your session colors. Stack them or run them solo. The glitch layer never touches the row you're typing on.
 
 ```
 ┌──────────────────────────────────────────────────┐
@@ -24,8 +24,10 @@ A small collection of GPU shaders for [Ghostty](https://ghostty.org): VHS rot, s
 | `shaders/crt-phosphor-amber.glsl` | Same CRT, retuned for amber phosphor (P3-style monitors).                  |
 | `shaders/crt-phosphor-paper.glsl` | Same CRT, cold paper-white phosphor for the "office terminal" look.        |
 | `shaders/crt-phosphor-paper-negative.glsl` | Inverted paper: bright ivory background, dark text, warm CRT effects. |
+| `shaders/crt-chroma-ascii.glsl`   | Vibrant color CRT (aperture grille) with procedural ambient ASCII backdrop — preserves all session colors. |
+| `themes/chroma-ascii`             | Companion Ghostty color palette tuned for `crt-chroma-ascii.glsl`.         |
 
-All five share the same shape: `mainImage(out fragColor, in fragCoord)`, ShaderToy-style, sampling `iChannel0` (the terminal framebuffer).
+All shaders share the same shape: `mainImage(out fragColor, in fragCoord)`, ShaderToy-style, sampling `iChannel0` (the terminal framebuffer).
 
 ---
 
@@ -54,6 +56,16 @@ Three variants, same shape, retuned palette per phosphor:
 
 Each one adds: barrel curvature, scanlines, bloom/glow, phosphor persistence (ghost trail), flicker, vignette, chromatic noise. All knobs live in a `TUNING` block at the top of the file.
 
+## crt-chroma-ascii — vibrant color CRT + ambient ASCII
+
+Unlike the monochrome `crt-phosphor*` shaders, **`crt-chroma-ascii.glsl`** preserves 100% of your terminal's ANSI and true-color session palette while amplifying it through a color CRT lens:
+
+- **Full-color phosphor glow & persistence** — red, green, cyan, amber, and violet text each bloom and trail in their own hue rather than washing into monochrome.
+- **Perceptual vibrancy** — gently enriches muted session colors without clipping highlights or tinting neutrals.
+- **Aperture grille triad** — subtle Trinitron-style RGB subpixel stripes balanced so white stays white.
+- **Procedural ambient ASCII art** — a 5×5 bitmap glyph field (`.:-~+/\x▒◇`) drifts across empty dark background space, framed by subtle box-drawing corner brackets (`┌ ┐ └ ┘`). It masks itself out around text and UI panels using the bloom neighborhood so foreground readability stays sharp.
+- **Companion palette (`themes/chroma-ascii`)** — an optional deep-obsidian Ghostty palette with luminous P22-inspired colors, or run the shader on top of your existing Ghostty theme.
+
 ---
 
 ## Quickstart
@@ -78,11 +90,12 @@ Clone this repo somewhere stable:
 git clone https://github.com/marcellobarile/ghostty-chrome-decay.git ~/src/ghostty-chrome-decay
 ```
 
-Or copy the shaders into your Ghostty config dir:
+Or copy the shaders (and optional theme) into your Ghostty config dir:
 
 ```sh
-mkdir -p ~/.config/ghostty/shaders
+mkdir -p ~/.config/ghostty/shaders ~/.config/ghostty/themes
 cp shaders/*.glsl ~/.config/ghostty/shaders/
+cp themes/* ~/.config/ghostty/themes/
 ```
 
 ### 3. Wire it into Ghostty
@@ -123,6 +136,24 @@ custom-shader-animation = true
 
 ```
 custom-shader = shaders/crt-phosphor-paper-negative.glsl
+custom-shader = shaders/chrome-decay.glsl
+custom-shader-animation = true
+```
+
+**Chroma-ASCII (vibrant color CRT + ambient ASCII, preserves session colors):**
+
+```
+# Optional: use the companion palette (or keep your own theme)
+theme = chroma-ascii
+custom-shader = shaders/crt-chroma-ascii.glsl
+custom-shader-animation = true
+```
+
+**Chroma-ASCII + glitch:**
+
+```
+theme = chroma-ascii
+custom-shader = shaders/crt-chroma-ascii.glsl
 custom-shader = shaders/chrome-decay.glsl
 custom-shader-animation = true
 ```
@@ -200,6 +231,27 @@ Same idea — `TUNING` block at the top:
 | `BRIGHTNESS`        | Output gain.                                                    |
 
 To make your own custom phosphor color: duplicate `crt-phosphor.glsl`, change `PHOSPHOR_TINT`, and stack it like the others.
+
+### crt-chroma-ascii.glsl
+
+Shares the CRT knobs above, plus vibrancy and ambient ASCII controls in its `TUNING` block:
+
+| Constant               | What it controls                                                    |
+|------------------------|---------------------------------------------------------------------|
+| `VIBRANCY`             | Perceptual saturation boost (`0.0` = untouched session colors).     |
+| `TEXT_BRIGHTNESS`      | Extra brightness lift applied to bright text glyphs only.           |
+| `RULE_BOOST`           | Solidifies dim 1px UI dividers and box-drawing borders.             |
+| `APERTURE_STRENGTH`    | Balanced RGB aperture-grille triad intensity (`0.0` = off).         |
+| `BLOOM_THRESHOLD`      | Luminance floor before per-color phosphor bloom engages.            |
+| `BLOOM_SATURATION`     | Extra chroma saturation inside bloom halos.                         |
+| `ASCII_TINT`           | Single tint color for the ambient ASCII backdrop and corner frame.  |
+| `ASCII_OPACITY`        | Intensity of the drifting ambient ASCII backdrop (`0.0` = off).     |
+| `ASCII_CELL_W` / `_H`  | Pixel dimensions of each 5×5 ASCII glyph cell.                      |
+| `ASCII_SPEED`          | Wave drift speed of the ASCII field.                                |
+| `ASCII_DENSITY`        | Wave threshold (`0.0`–`1.0`); lower fills more background space.    |
+| `ASCII_CENTER_FADE`    | Reduces backdrop strength near the center to keep focus on code.    |
+| `ASCII_BG_THRESHOLD`   | Max RGB channel treated as empty background (keeps text protected). |
+| `ASCII_FRAME_STRENGTH` | Subtle box-drawing corner brackets near the screen bezel (`0.0` = off). |
 
 ---
 

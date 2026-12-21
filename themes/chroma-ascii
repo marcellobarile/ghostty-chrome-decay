@@ -1,0 +1,27 @@
+# chroma-ascii — Vibrant CRT color palette for Ghostty
+# Deep obsidian phosphor canvas with luminous P22-inspired session colors.
+# Pairs with shaders/crt-chroma-ascii.glsl (and optionally shaders/chrome-decay.glsl).
+
+palette = 0=#2b3252
+palette = 1=#ff3864
+palette = 2=#00e88f
+palette = 3=#ffb800
+palette = 4=#4d94ff
+palette = 5=#e056fd
+palette = 6=#00e5ff
+palette = 7=#d5ddf5
+palette = 8=#8d9ac7
+palette = 9=#ff6b8b
+palette = 10=#4dffb8
+palette = 11=#ffd452
+palette = 12=#7fb3ff
+palette = 13=#f08cff
+palette = 14=#66f7ff
+palette = 15=#ffffff
+
+background = #0b0d17
+foreground = #eef2ff
+cursor-color = #00f5d4
+cursor-text = #0b0d17
+selection-background = #262b4a
+selection-foreground = #ffffff
