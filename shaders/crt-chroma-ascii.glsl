@@ -1,8 +1,8 @@
-// Vibrant Color CRT + Ambient ASCII Art shader for Ghostty (Chroma-ASCII)
+// Vibrant Color CRT + Procedural Watercolor Wash Backdrop for Ghostty (Chroma-ASCII)
 // Preserves all session ANSI / true-color palettes while boosting phosphor vibrancy.
-// Effects: full-color phosphor bloom & ghost trail, aperture grille RGB triad,
-//          subtle curvature, scanlines, flicker, vignette, and a procedural 5x5
-//          ambient ASCII backdrop that yields automatically to terminal text.
+// Background art ports the sondalab-ui procedural watercolor engine: domain-warped
+// wet-on-wet pigment pools, hollowing centers, intermittent capillary drying tide-lines,
+// and subtle paper-tooth grain — masked cleanly out around text and UI panels.
 // Tune constants in TUNING block to taste.
 
 // ─── TUNING ──────────────────────────────────────────
@@ -27,16 +27,19 @@
 #define RULE_BOOST          1.45    // solidifies dim 1px UI dividers & box-drawing borders
 #define BRIGHTNESS          1.08    // overall output gain before soft rolloff
 
-// Ambient procedural ASCII art backdrop
-#define ASCII_TINT          vec3(0.84, 0.89, 0.98) // subtle silver/white-ish single shade
-#define ASCII_OPACITY       0.14    // backdrop glyph intensity (0 = off)
-#define ASCII_CELL_W        14.0    // glyph cell width in pixels
-#define ASCII_CELL_H        22.0    // glyph cell height in pixels
-#define ASCII_SPEED         0.26    // drift speed of the wave field
-#define ASCII_DENSITY       0.34    // wave threshold (lower = more glyphs)
-#define ASCII_CENTER_FADE   0.50    // 0 = uniform, 1 = stronger near edges, quieter center
-#define ASCII_BG_THRESHOLD  0.11    // max RGB channel below which a region counts as empty bg
-#define ASCII_FRAME_STRENGTH 0.18   // subtle box-drawing corner brackets (0 = off)
+// Procedural sondalab-style washed watercolor backdrop
+// WASH_SCENE:   -1 = rotate randomly through all 4 scenes with smooth crossfade
+//                0 = bloom, 1 = canopy, 2 = tide, 3 = mist
+// WASH_PALETTE:  0 = silver-mist (single cool white-ish shade family, subtle & neutral)
+//                1 = solaris, 2 = botanical, 3 = mineral (sondalab-ui artist triads)
+#define WASH_SCENE          -1
+#define WASH_PALETTE        3
+#define WASH_STRENGTH       0.24    // wash visibility over dark canvas (0 = off)
+#define WASH_HOLD_SEC       45.0    // seconds each composition stays before crossfading
+#define WASH_FADE_SEC       6.0     // seconds for smooth crossfade between compositions
+#define WASH_SPEED          0.018   // slow wet-flow breathing speed (0 = still wash)
+#define WASH_GRAIN          0.025   // whisper-subtle monochrome paper-tooth finish
+#define WASH_BG_THRESHOLD   0.11    // max RGB channel below which a region counts as empty bg
 // ─────────────────────────────────────────────────────
 
 float hash(vec2 p) {
@@ -67,130 +70,220 @@ vec3 sampleBloom(vec2 uv, vec2 px) {
     return sum / total;
 }
 
-// Pack a 5x5 monochrome bitmap glyph into two exact floats (15 bits + 10 bits).
-// Rows r0..r4 go top-to-bottom; bits 1,2,4,8,16 go left-to-right.
-vec2 packGlyph(float r0, float r1, float r2, float r3, float r4) {
-    return vec2(r0 + r1 * 32.0 + r2 * 1024.0, r3 + r4 * 32.0);
+// ── sondalab-ui procedural watercolor noise (art-core.js) ───────────────────
+
+float vnoise(vec2 p, vec2 seed) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash(i + seed);
+    float b = hash(i + vec2(1.0, 0.0) + seed);
+    float c = hash(i + vec2(0.0, 1.0) + seed);
+    float d = hash(i + vec2(1.0, 1.0) + seed);
+    return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
 }
 
-// Sample a packed 5x5 glyph at normalized cell coordinates cellUV (bottom-left origin)
-float sampleGlyph(vec2 g, vec2 cellUV) {
-    // Inner margin so glyphs breathe like crisp monospace characters
-    if (cellUV.x < 0.15 || cellUV.x > 0.85 || cellUV.y < 0.18 || cellUV.y > 0.82) {
-        return 0.0;
-    }
-    vec2 guv = vec2((cellUV.x - 0.15) / 0.70, (cellUV.y - 0.18) / 0.64);
-    float cx = clamp(floor(guv.x * 5.0), 0.0, 4.0);
-    float cy = clamp(floor((1.0 - guv.y) * 5.0), 0.0, 4.0);
-
-    float rowVal;
-    if (cy < 0.5)      rowVal = mod(g.x, 32.0);
-    else if (cy < 1.5) rowVal = mod(floor((g.x + 0.5) / 32.0), 32.0);
-    else if (cy < 2.5) rowVal = floor((g.x + 0.5) / 1024.0);
-    else if (cy < 3.5) rowVal = mod(g.y, 32.0);
-    else               rowVal = floor((g.y + 0.5) / 32.0);
-
-    return mod(floor((rowVal + 0.5) / exp2(cx)), 2.0);
+float fbm2(vec2 p, vec2 seed) {
+    vec2 r = vec2(p.x * 1.62 - p.y * 1.22 + 11.7, p.x * 1.22 + p.y * 1.62 - 7.3);
+    return 0.64 * vnoise(p, seed) + 0.36 * vnoise(r, seed);
 }
 
-// Select an ASCII glyph along a density ramp inspired by chrome-decay (.:-~+/\x▒#)
-vec2 rampGlyph(float density, float slopeSign) {
-    if (density < 0.12) return packGlyph(0.0,  0.0,  4.0,  0.0,  0.0);  // .
-    if (density < 0.24) return packGlyph(0.0,  4.0,  0.0,  4.0,  0.0);  // :
-    if (density < 0.36) return packGlyph(0.0,  0.0, 14.0,  0.0,  0.0);  // -
-    if (density < 0.48) return packGlyph(0.0,  2.0, 21.0,  8.0,  0.0);  // ~
-    if (density < 0.60) return packGlyph(0.0,  4.0, 14.0,  4.0,  0.0);  // +
-    if (density < 0.72) {
-        return (slopeSign >= 0.0)
-            ? packGlyph(16.0, 8.0, 4.0, 2.0, 1.0)                       // slash
-            : packGlyph(1.0,  2.0, 4.0, 8.0, 16.0);                     // backslash
-    }
-    if (density < 0.82) return packGlyph(17.0, 10.0, 4.0, 10.0, 17.0);  // x
-    if (density < 0.91) return packGlyph(21.0, 10.0, 21.0, 10.0, 21.0); // ▒
-    return packGlyph(4.0, 10.0, 17.0, 10.0, 4.0);                       // ◇
+float fbm3(vec2 p, vec2 seed) {
+    vec2 r1 = vec2(p.x * 1.62 - p.y * 1.22 + 11.7, p.x * 1.22 + p.y * 1.62 - 7.3);
+    vec2 r2 = vec2(r1.x * 1.62 - r1.y * 1.22 - 5.1, r1.x * 1.22 + r1.y * 1.62 + 19.4);
+    return 0.54 * vnoise(p, seed) + 0.30 * vnoise(r1, seed) + 0.16 * vnoise(r2, seed);
 }
 
-// Compute the ambient ASCII art layer (wave terrain + subtle corner frame)
-vec3 renderAsciiBackdrop(vec2 cuv) {
-    vec2 cellSize = vec2(ASCII_CELL_W, ASCII_CELL_H);
-    vec2 pxPos = cuv * iResolution.xy;
-    vec2 cellCoord = floor(pxPos / cellSize);
-    vec2 cellUV = fract(pxPos / cellSize);
-    vec2 gridDims = max(floor(iResolution.xy / cellSize), vec2(1.0));
-    vec2 gridUV = (cellCoord + 0.5) / gridDims;
+vec3 washColor(int idx) {
+    if (WASH_PALETTE == 1) { // solaris
+        if (idx == 0) return vec3(0.961, 0.620, 0.176); // #F59E2D
+        if (idx == 1) return vec3(0.118, 0.612, 0.659); // #1E9CA8
+        return vec3(0.851, 0.337, 0.259);               // #D95642
+    }
+    if (WASH_PALETTE == 2) { // botanical
+        if (idx == 0) return vec3(0.184, 0.561, 0.420); // #2F8F6B
+        if (idx == 1) return vec3(0.863, 0.627, 0.196); // #DCA032
+        return vec3(0.278, 0.357, 0.659);               // #475BA8
+    }
+    if (WASH_PALETTE == 3) { // mineral
+        if (idx == 0) return vec3(0.290, 0.400, 0.878); // #4A66E0
+        if (idx == 1) return vec3(0.839, 0.306, 0.541); // #D64E8A
+        return vec3(0.180, 0.659, 0.620);               // #2EA89E
+    }
+    // Default (0): subtle monochrome silver / cool white-ish tonal family
+    if (idx == 0) return vec3(0.84, 0.89, 0.98);
+    if (idx == 1) return vec3(0.72, 0.79, 0.92);
+    return vec3(0.91, 0.94, 1.00);
+}
 
-    float t = iTime * ASCII_SPEED;
-    vec2 p = gridUV * 2.0 - 1.0;
-    p.x *= iResolution.x / iResolution.y;
+// Accumulate one domain-warped wet-on-wet pigment pool with capillary tide-line rim
+void addWash(
+    inout vec3 accCol, inout float accA,
+    vec2 p, vec2 wp, float wetFlow,
+    vec2 center, vec2 radii, float rot,
+    vec3 rgb, float alpha, float edge,
+    float wIdx, vec2 wSeed
+) {
+    vec2 dxy = wp - center;
+    float cs = cos(rot), sn = sin(rot);
+    vec2 local = vec2(dxy.x * cs + dxy.y * sn, -dxy.x * sn + dxy.y * cs) / radii;
+    float dist2 = dot(local, local);
+    if (dist2 > 1.85) return;
+    float dist = sqrt(dist2);
 
-    // Multi-wave interference field with topographic contour ridges
-    float w1 = sin(p.x * 2.3 + t * 0.85 + sin(p.y * 1.7 - t * 0.45) * 1.1);
-    float w2 = cos(p.y * 2.8 - t * 0.65 + cos(p.x * 2.0 + t * 0.55) * 0.9);
-    float w3 = sin((p.x * 1.4 - p.y * 1.6) + t * 0.40);
-    float field = (w1 * 0.42 + w2 * 0.36 + w3 * 0.22) * 0.5 + 0.5;
+    // Smooth organic scalloped contour (fluid brush bloom)
+    float edgeN = (fbm2(p * 4.6 + vec2(wIdx * 2.3, -wIdx * 1.9), wSeed) - 0.5) * 0.50;
+    float d = dist + edgeN;
+    if (d > 1.04) return;
 
-    // Soft contour banding creates sweeping ASCII bands separated by calm space
-    float contour = 1.0 - abs(fract(field * 2.8) - 0.5) * 2.0;
-    float energy = mix(field, field * 0.65 + contour * 0.35, 0.55);
+    // Translucent watercolor body: hollowing center + smooth wet pooling
+    float body = smoothstep(1.02, 0.16, d);
+    float hollow = 0.76 + 0.24 * smoothstep(0.08, 0.74, d);
+    float pool = 0.72 + 0.42 * vnoise(p * 4.8 + vec2(-wIdx * 1.3, wIdx * 2.7), wSeed + vec2(5.0, 11.0));
 
-    // Subtle per-cell shimmer pulse (chrome-decay glint)
-    float cellSeed = hash(cellCoord + floor(t * 2.0) * 0.13);
-    float shimmer = smoothstep(0.96, 1.0, cellSeed) * 0.22;
+    // Delicate intermittent capillary drying tide-line along outer edge
+    float rimDelta = (d - 0.84) / 0.10;
+    float rimMask = smoothstep(0.26, 0.80, vnoise(p * 2.4 + vec2(wIdx * 1.7, -wIdx * 1.1), wSeed + vec2(23.0, 41.0)));
+    float rim = exp(-(rimDelta * rimDelta)) * edge * 0.72 * rimMask * (0.75 + 0.40 * wetFlow);
 
-    float glyphLevel = clamp((energy - ASCII_DENSITY) / max(1.0 - ASCII_DENSITY, 0.01) + shimmer, 0.0, 1.0);
+    float localA = min(1.0, (body * hollow * pool * 0.82 + rim) * alpha * WASH_STRENGTH);
+    if (localA <= 0.002) return;
 
-    // Gently favor the outer margins so the typing center stays serene
-    vec2 centered = gridUV * 2.0 - 1.0;
-    float radial = clamp(length(centered) * 0.78, 0.0, 1.0);
-    float edgeBias = mix(1.0 - ASCII_CENTER_FADE, 1.0, smoothstep(0.15, 0.95, radial));
+    // Subtle dark-mode edge richness along the drying capillary rim
+    vec3 col = clamp(rgb * (1.0 + rim * 0.24), 0.0, 1.0);
 
-    vec3 outColor = vec3(0.0);
+    float outA = localA + accA * (1.0 - localA);
+    accCol = (col * localA + accCol * accA * (1.0 - localA)) / max(outA, 0.0001);
+    accA = outA;
+}
 
-    if (glyphLevel > 0.0 && ASCII_OPACITY > 0.0) {
-        vec2 g = rampGlyph(glyphLevel, w1 - w2);
-        float pxBit = sampleGlyph(g, cellUV);
-        outColor += ASCII_TINT * pxBit * (0.45 + 0.55 * glyphLevel) * edgeBias * ASCII_OPACITY;
+// Seeded jitter helper matching sondalab-ui's vary(seed).pick(lo, hi, canon)
+float pickSeed(float lo, float hi, float seed, float tag) {
+    return mix(lo, hi, hash(vec2(seed, tag)));
+}
+
+// Evaluate one of the 4 sondalab-ui watercolor compositions (returns premultiplied vec4)
+vec4 evalWatercolorScene(int scene, vec2 p, float slotSeed, float t) {
+    vec2 gs = vec2(slotSeed * 19.3 + 13.0, slotSeed * 29.7 + 54.0);
+    vec2 drift = vec2(sin(t * 0.7), cos(t * 0.55)) * 0.18;
+
+    float wetFlow = fbm2(p * 4.2 + drift * 0.4, gs);
+    float wx = (fbm3(p * 3.2 + drift, gs + vec2(7.0, 13.0)) - 0.5) * 0.28;
+    float wy = (fbm3(p * 3.2 + vec2(4.7, -2.9) - drift * 0.8, gs + vec2(19.0, 31.0)) - 0.5) * 0.28;
+    vec2 wp = p + vec2(wx, wy);
+
+    vec3 accCol = vec3(0.0);
+    float accA = 0.0;
+    vec2 baseSeed = vec2(slotSeed * 37.0 + 17.0, slotSeed * 53.0 + 29.0);
+
+    if (scene == 0) { // bloom
+        addWash(accCol, accA, p, wp, wetFlow,
+            vec2(pickSeed(0.06, 0.22, slotSeed, 1.1), pickSeed(0.08, 0.28, slotSeed, 1.2)),
+            vec2(pickSeed(0.34, 0.48, slotSeed, 1.3), pickSeed(0.38, 0.54, slotSeed, 1.4)),
+            pickSeed(-0.45, 0.35, slotSeed, 1.5), washColor(0), 0.78, 0.58, 0.0, baseSeed);
+        addWash(accCol, accA, p, wp, wetFlow,
+            vec2(pickSeed(0.76, 0.94, slotSeed, 2.1), pickSeed(0.68, 0.92, slotSeed, 2.2)),
+            vec2(pickSeed(0.38, 0.52, slotSeed, 2.3), pickSeed(0.40, 0.54, slotSeed, 2.4)),
+            pickSeed(-0.35, 0.45, slotSeed, 2.5), washColor(1), 0.76, 0.60, 1.0, baseSeed + vec2(101.0, 149.0));
+        addWash(accCol, accA, p, wp, wetFlow,
+            vec2(pickSeed(0.36, 0.56, slotSeed, 3.1), pickSeed(0.24, 0.48, slotSeed, 3.2)),
+            vec2(pickSeed(0.24, 0.36, slotSeed, 3.3), pickSeed(0.26, 0.38, slotSeed, 3.4)),
+            pickSeed(-0.60, 0.60, slotSeed, 3.5), washColor(2), 0.54, 0.52, 2.0, baseSeed + vec2(202.0, 298.0));
+        addWash(accCol, accA, p, wp, wetFlow,
+            vec2(pickSeed(0.66, 0.88, slotSeed, 4.1), pickSeed(0.06, 0.24, slotSeed, 4.2)),
+            vec2(pickSeed(0.22, 0.34, slotSeed, 4.3), pickSeed(0.24, 0.36, slotSeed, 4.4)),
+            pickSeed(-0.50, 0.50, slotSeed, 4.5), washColor(0), 0.46, 0.48, 3.0, baseSeed + vec2(303.0, 447.0));
+    } else if (scene == 1) { // canopy
+        addWash(accCol, accA, p, wp, wetFlow,
+            vec2(pickSeed(0.14, 0.30, slotSeed, 1.1), pickSeed(-0.04, 0.10, slotSeed, 1.2)),
+            vec2(pickSeed(0.40, 0.54, slotSeed, 1.3), pickSeed(0.32, 0.46, slotSeed, 1.4)),
+            pickSeed(-0.22, 0.18, slotSeed, 1.5), washColor(0), 0.80, 0.58, 0.0, baseSeed);
+        addWash(accCol, accA, p, wp, wetFlow,
+            vec2(pickSeed(0.70, 0.88, slotSeed, 2.1), pickSeed(-0.02, 0.12, slotSeed, 2.2)),
+            vec2(pickSeed(0.38, 0.52, slotSeed, 2.3), pickSeed(0.32, 0.44, slotSeed, 2.4)),
+            pickSeed(-0.18, 0.22, slotSeed, 2.5), washColor(1), 0.78, 0.56, 1.0, baseSeed + vec2(101.0, 149.0));
+        addWash(accCol, accA, p, wp, wetFlow,
+            vec2(pickSeed(0.42, 0.58, slotSeed, 3.1), pickSeed(0.08, 0.22, slotSeed, 3.2)),
+            vec2(pickSeed(0.28, 0.42, slotSeed, 3.3), pickSeed(0.24, 0.36, slotSeed, 3.4)),
+            pickSeed(-0.30, 0.30, slotSeed, 3.5), washColor(2), 0.54, 0.50, 2.0, baseSeed + vec2(202.0, 298.0));
+    } else if (scene == 2) { // tide
+        addWash(accCol, accA, p, wp, wetFlow,
+            vec2(pickSeed(0.20, 0.38, slotSeed, 1.1), pickSeed(0.80, 0.96, slotSeed, 1.2)),
+            vec2(pickSeed(0.50, 0.68, slotSeed, 1.3), pickSeed(0.24, 0.36, slotSeed, 1.4)),
+            pickSeed(-0.12, 0.12, slotSeed, 1.5), washColor(1), 0.80, 0.64, 0.0, baseSeed);
+        addWash(accCol, accA, p, wp, wetFlow,
+            vec2(pickSeed(0.62, 0.82, slotSeed, 2.1), pickSeed(0.82, 0.98, slotSeed, 2.2)),
+            vec2(pickSeed(0.48, 0.66, slotSeed, 2.3), pickSeed(0.22, 0.34, slotSeed, 2.4)),
+            pickSeed(-0.12, 0.12, slotSeed, 2.5), washColor(0), 0.76, 0.62, 1.0, baseSeed + vec2(101.0, 149.0));
+        addWash(accCol, accA, p, wp, wetFlow,
+            vec2(pickSeed(0.42, 0.58, slotSeed, 3.1), pickSeed(0.64, 0.78, slotSeed, 3.2)),
+            vec2(pickSeed(0.38, 0.54, slotSeed, 3.3), pickSeed(0.18, 0.28, slotSeed, 3.4)),
+            pickSeed(-0.10, 0.10, slotSeed, 3.5), washColor(2), 0.52, 0.54, 2.0, baseSeed + vec2(202.0, 298.0));
+    } else { // mist
+        addWash(accCol, accA, p, wp, wetFlow,
+            vec2(pickSeed(0.12, 0.32, slotSeed, 1.1), pickSeed(0.20, 0.46, slotSeed, 1.2)),
+            vec2(pickSeed(0.44, 0.62, slotSeed, 1.3), pickSeed(0.42, 0.60, slotSeed, 1.4)),
+            pickSeed(-0.40, 0.40, slotSeed, 1.5), washColor(0), 0.56, 0.40, 0.0, baseSeed);
+        addWash(accCol, accA, p, wp, wetFlow,
+            vec2(pickSeed(0.68, 0.88, slotSeed, 2.1), pickSeed(0.48, 0.74, slotSeed, 2.2)),
+            vec2(pickSeed(0.46, 0.64, slotSeed, 2.3), pickSeed(0.44, 0.62, slotSeed, 2.4)),
+            pickSeed(-0.40, 0.40, slotSeed, 2.5), washColor(1), 0.54, 0.40, 1.0, baseSeed + vec2(101.0, 149.0));
+        addWash(accCol, accA, p, wp, wetFlow,
+            vec2(pickSeed(0.40, 0.60, slotSeed, 3.1), pickSeed(0.56, 0.80, slotSeed, 3.2)),
+            vec2(pickSeed(0.36, 0.52, slotSeed, 3.3), pickSeed(0.34, 0.50, slotSeed, 3.4)),
+            pickSeed(-0.50, 0.50, slotSeed, 3.5), washColor(2), 0.44, 0.36, 2.0, baseSeed + vec2(202.0, 298.0));
     }
 
-    // Subtle ASCII box-drawing corner brackets near the CRT bezel (┌ ┐ └ ┘ ─ │)
-    if (ASCII_FRAME_STRENGTH > 0.0) {
-        float col = cellCoord.x;
-        float row = cellCoord.y;
-        float maxCol = gridDims.x - 1.0;
-        float maxRow = gridDims.y - 1.0;
+    return vec4(accCol * accA, accA);
+}
 
-        float distL = col - 1.0;
-        float distR = (maxCol - 1.0) - col;
-        float distB = row - 1.0;
-        float distT = (maxRow - 1.0) - row;
+// Shuffled 4-scene deck per cycle: visits all 4 watercolor scenes in randomized
+// order with even starts {0, 2} and odd ends {1, 3} (zero back-to-back repeats).
+int sceneForSlot(float slot) {
+    float cycle = floor(slot / 4.0);
+    float pos = floor(mod(slot, 4.0));
+    float start = (hash(vec2(cycle, 13.7)) > 0.5) ? 2.0 : 0.0;
+    float dir = (hash(vec2(cycle, 41.3)) > 0.5) ? 1.0 : 3.0;
+    float swapMid = step(0.5, hash(vec2(cycle, 83.9)));
+    float p = pos;
+    if (swapMid > 0.5) {
+        if (pos > 0.5 && pos < 1.5) p = 2.0;
+        else if (pos > 1.5 && pos < 2.5) p = 1.0;
+    }
+    return int(mod(start + p * dir, 4.0));
+}
 
-        float onLeft   = step(abs(distL), 0.1);
-        float onRight  = step(abs(distR), 0.1);
-        float onBottom = step(abs(distB), 0.1);
-        float onTop    = step(abs(distT), 0.1);
+// Render the subtle washed watercolor backdrop + whisper paper-tooth grain
+vec3 renderWatercolorBackdrop(vec2 cuv, vec2 fragCoord) {
+    if (WASH_STRENGTH <= 0.0) return vec3(0.0);
 
-        float armLen = 5.0;
-        float nearH = step(min(abs(distL), abs(distR)), armLen) * step(0.0, distL) * step(0.0, distR);
-        float nearV = step(min(abs(distB), abs(distT)), armLen - 1.0) * step(0.0, distB) * step(0.0, distT);
+    // Top-down normalized coords matching sondalab-ui (y=0 at top, y=1 at bottom)
+    vec2 p = vec2(cuv.x, 1.0 - cuv.y);
+    float t = iTime * WASH_SPEED;
 
-        vec2 fg = vec2(-1.0);
-        if (onTop > 0.5 && onLeft > 0.5)        fg = packGlyph(0.0, 0.0, 28.0, 4.0, 4.0); // ┌
-        else if (onTop > 0.5 && onRight > 0.5)  fg = packGlyph(0.0, 0.0,  7.0, 4.0, 4.0); // ┐
-        else if (onBottom > 0.5 && onLeft > 0.5)  fg = packGlyph(4.0, 4.0, 28.0, 0.0, 0.0); // └
-        else if (onBottom > 0.5 && onRight > 0.5) fg = packGlyph(4.0, 4.0,  7.0, 0.0, 0.0); // ┘
-        else if ((onTop > 0.5 || onBottom > 0.5) && nearH > 0.5) {
-            fg = packGlyph(0.0, 0.0, 31.0, 0.0, 0.0); // ─
-        } else if ((onLeft > 0.5 || onRight > 0.5) && nearV > 0.5) {
-            fg = packGlyph(4.0, 4.0, 4.0, 4.0, 4.0);  // │
+    vec4 wash;
+    if (WASH_SCENE >= 0) {
+        wash = evalWatercolorScene(WASH_SCENE, p, 0.0, t);
+    } else {
+        float period = max(WASH_HOLD_SEC, 6.0);
+        float slot = floor(iTime / period);
+        float phase = mod(iTime, period);
+        float fadeStart = max(period - WASH_FADE_SEC, 0.0);
+        float fade = smoothstep(fadeStart, period, phase);
+
+        vec4 curr = evalWatercolorScene(sceneForSlot(slot), p, slot, t);
+        if (fade > 0.001) {
+            vec4 nextW = evalWatercolorScene(sceneForSlot(slot + 1.0), p, slot + 1.0, t);
+            wash = mix(curr, nextW, fade);
+        } else {
+            wash = curr;
         }
-
-        if (fg.x >= 0.0) {
-            float fBit = sampleGlyph(fg, cellUV);
-            outColor = max(outColor, ASCII_TINT * fBit * ASCII_FRAME_STRENGTH);
-        }
     }
 
-    return outColor;
+    // Whisper-subtle monochrome cold-press paper-tooth grain over the wash (renderGrain)
+    float grain = (hash(floor(fragCoord * 0.5)) - 0.5) * 2.0;
+    vec3 outCol = wash.rgb + vec3(grain * WASH_GRAIN * wash.a);
+    return max(outCol, 0.0);
 }
 
 // Perceptual vibrance: enriches muted hues while protecting neutrals and bright peaks
@@ -252,12 +345,12 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float glyphLift = smoothstep(0.28, 0.55, basePeak);
     color *= mix(1.0, TEXT_BRIGHTNESS, glyphLift);
 
-    // Ambient ASCII backdrop — strictly masked to empty dark canvas (excludes UI panels & text)
+    // Washed watercolor backdrop — strictly masked to empty dark canvas (excludes UI panels & text)
     float textPresence = max(basePeak, nearPeak);
-    float bgMask = 1.0 - smoothstep(ASCII_BG_THRESHOLD, ASCII_BG_THRESHOLD + 0.08, textPresence);
+    float bgMask = 1.0 - smoothstep(WASH_BG_THRESHOLD, WASH_BG_THRESHOLD + 0.08, textPresence);
 
     if (bgMask > 0.001) {
-        color += renderAsciiBackdrop(cuv) * bgMask;
+        color += renderWatercolorBackdrop(cuv, fragCoord) * bgMask;
     }
 
     // Horizontal scanlines — attenuated on thin strokes so 1px UI rules stay solid

@@ -63,7 +63,7 @@ Unlike the monochrome `crt-phosphor*` shaders, **`crt-chroma-ascii.glsl`** prese
 - **Full-color phosphor glow & persistence** — red, green, cyan, amber, and violet text each bloom and trail in their own hue rather than washing into monochrome.
 - **Perceptual vibrancy** — gently enriches muted session colors without clipping highlights or tinting neutrals.
 - **Aperture grille triad** — subtle Trinitron-style RGB subpixel stripes balanced so white stays white.
-- **Procedural ambient ASCII art** — a 5×5 bitmap glyph field (`.:-~+/\x▒◇`) drifts across empty dark background space, framed by subtle box-drawing corner brackets (`┌ ┐ └ ┘`). It masks itself out around text and UI panels using the bloom neighborhood so foreground readability stays sharp.
+- **Procedural watercolor wash backdrop** — ported from `sondalab-ui`'s procedural watercolor engine (`bloom`, `canopy`, `tide`, `mist`): domain-warped wet-on-wet pigment pools, hollowing centers, intermittent capillary drying tide-lines, and subtle cold-press paper grain. Uses `sondalab-ui`'s `mineral` triad (`WASH_PALETTE = 3`, with `solaris`, `botanical`, and monochrome `silver-mist` built in), rotating smoothly across compositions and masked out around text and UI panels.
 - **Companion palette (`themes/chroma-ascii`)** — an optional deep-obsidian Ghostty palette with luminous P22-inspired colors, or run the shader on top of your existing Ghostty theme.
 
 ---
@@ -244,14 +244,14 @@ Shares the CRT knobs above, plus vibrancy and ambient ASCII controls in its `TUN
 | `APERTURE_STRENGTH`    | Balanced RGB aperture-grille triad intensity (`0.0` = off).         |
 | `BLOOM_THRESHOLD`      | Luminance floor before per-color phosphor bloom engages.            |
 | `BLOOM_SATURATION`     | Extra chroma saturation inside bloom halos.                         |
-| `ASCII_TINT`           | Single tint color for the ambient ASCII backdrop and corner frame.  |
-| `ASCII_OPACITY`        | Intensity of the drifting ambient ASCII backdrop (`0.0` = off).     |
-| `ASCII_CELL_W` / `_H`  | Pixel dimensions of each 5×5 ASCII glyph cell.                      |
-| `ASCII_SPEED`          | Wave drift speed of the ASCII field.                                |
-| `ASCII_DENSITY`        | Wave threshold (`0.0`–`1.0`); lower fills more background space.    |
-| `ASCII_CENTER_FADE`    | Reduces backdrop strength near the center to keep focus on code.    |
-| `ASCII_BG_THRESHOLD`   | Max RGB channel treated as empty background (keeps text protected). |
-| `ASCII_FRAME_STRENGTH` | Subtle box-drawing corner brackets near the screen bezel (`0.0` = off). |
+| `WASH_SCENE`           | `-1` rotates randomly through `0` bloom, `1` canopy, `2` tide, `3` mist; or pin one. |
+| `WASH_PALETTE`         | `0` silver-mist (subtle white-ish), `1` solaris, `2` botanical, `3` mineral. |
+| `WASH_STRENGTH`        | Visibility of the watercolor wash over the dark canvas (`0.0` = off). |
+| `WASH_HOLD_SEC`        | Seconds each composition stays before smoothly crossfading.         |
+| `WASH_FADE_SEC`        | Duration of the crossfade between watercolor compositions.          |
+| `WASH_SPEED`           | Slow wet-flow drift speed (`0.0` = still watercolor print).         |
+| `WASH_GRAIN`           | Whisper-subtle monochrome cold-press paper-tooth grain over washes. |
+| `WASH_BG_THRESHOLD`    | Max RGB channel treated as empty background (keeps text protected). |
 
 ---
 
