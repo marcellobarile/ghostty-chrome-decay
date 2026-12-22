@@ -1,0 +1,31 @@
+# config.example — power-saving Ghostty wiring for ghostty-chrome-decay
+#
+# Copy to ~/.config/ghostty/config and replace /path/to/ghostty-chrome-decay
+# with wherever you cloned this repo. Every choice below is deliberate for
+# GPU cost — see the "Power & GPU" section in README.md.
+
+# ── Shaders ────────────────────────────────────────────────────────────
+# One CRT pass, through the auto-theme symlink: scripts/auto-theme.sh
+# points crt-phosphor-active.glsl at the day/night phosphor shader for you.
+# Keep exactly one CRT pass — adding a second line that resolves to the
+# same file runs the heaviest pass twice per frame.
+custom-shader = /path/to/ghostty-chrome-decay/shaders/crt-phosphor-active.glsl
+
+# Glitch layer on top. Order matters: glitch goes after the CRT base so
+# the tearing paints over the curvature and bloom.
+custom-shader = /path/to/ghostty-chrome-decay/shaders/chrome-decay.glsl
+
+# false = render only when terminal content changes; idle GPU stays idle.
+# true  = continuous redraws for ambient motion (flicker, grain, drift).
+custom-shader-animation = false
+
+# ── Theme ──────────────────────────────────────────────────────────────
+# auto-theme.sh rewrites this line by time of day. Keep it in sync with
+# whichever shader the symlink currently points at.
+theme = chroma-ascii
+
+# ── Background ─────────────────────────────────────────────────────────
+# background-blur only applies when background-opacity < 1. At opacity 1
+# it is dead config — don't pay for it.
+background-opacity = 1
+# background-blur = macos-glass-clear

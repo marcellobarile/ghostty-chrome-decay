@@ -100,7 +100,7 @@ cp themes/* ~/.config/ghostty/themes/
 
 ### 3. Wire it into Ghostty
 
-Edit `~/.config/ghostty/config`. Pick one of the recipes below.
+Edit `~/.config/ghostty/config`. For a ready-made starting point, copy [`config.example`](config.example) — it wires the auto-theme symlink plus the glitch layer with the power-saving settings (`custom-shader-animation = false`, one pass per effect). Or pick one of the recipes below.
 
 All recipes show `custom-shader-animation = true` (Ghostty's default — fully animated, continuous redraws). For a battery-friendly setup that renders only when the terminal changes, see [Power & GPU](#power--gpu).
 
@@ -350,6 +350,8 @@ custom-shader-animation = false
 ```
 
 The symlink **replaces** a static CRT shader line — don't also keep a `custom-shader = shaders/<something>.glsl` line pointing at the same file. Ghostty stacks every `custom-shader` line, so wiring both double-loads the same pass and doubles its GPU cost (see [Power & GPU](#power--gpu)).
+
+[`config.example`](config.example) at the repo root ships this wiring already done, with the power-saving defaults.
 
 Run the script once to create the symlink before launching Ghostty:
 
