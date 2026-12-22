@@ -102,6 +102,8 @@ cp themes/* ~/.config/ghostty/themes/
 
 Edit `~/.config/ghostty/config`. Pick one of the recipes below.
 
+All recipes show `custom-shader-animation = true` (Ghostty's default — fully animated, continuous redraws). For a battery-friendly setup that renders only when the terminal changes, see [Power & GPU](#power--gpu).
+
 **Just the glitch, no CRT base:**
 
 ```
@@ -265,6 +267,18 @@ This is a heuristic, not magic. If you're running something that paints text on 
 
 ---
 
+## Power & GPU
+
+Custom shaders are full-screen passes: every `custom-shader` line runs over every pixel of the window, on every frame the renderer draws. Cost scales with window pixels × passes × frame rate, and two knobs decide what you pay:
+
+**1. One pass per effect.** Stacking is additive — a 4K window redrawn 60 times a second through three passes is on the order of a gigapixel of shader work per second, even when the terminal is idle. Watch for silent double-loads: the auto-theme symlink (`crt-phosphor-active.glsl`) already *is* a CRT shader, so wiring it **and** keeping a static CRT line that points at the same file runs the heaviest pass twice per frame. If your terminal feels power-hungry, count your `custom-shader` lines before blaming any individual shader.
+
+**2. `custom-shader-animation`.** With `true`, the focused window redraws on every vsync — roughly 60–120 draws per second — even when nothing is happening, because flicker, grain, backdrop drift, and glitch bursts are time-based. With `false`, Ghostty renders only when terminal content changes: idle GPU drops to ~nothing, and the static look (scanlines, bloom, vignette, tint, backdrop) is fully preserved on every redraw. The trade-off is ambient motion — flicker, grain, watercolor drift, and glitch bursts freeze while idle and resume on the next keystroke or output. One rare side effect: if a glitch burst fires on the last frame before a long idle stretch, that frame can sit frozen mid-burst until you type again.
+
+For a terminal that spends most of its life idle, `false` is the right default. Flip it back to `true` when you want the screen to breathe and can pay for it in battery.
+
+---
+
 ## Troubleshooting
 
 **Nothing happens after reload.**
@@ -331,8 +345,11 @@ Add this to `~/.config/ghostty/config` instead of a static shader path:
 ```
 custom-shader = /path/to/ghostty-chrome-decay/shaders/crt-phosphor-active.glsl
 custom-shader = /path/to/ghostty-chrome-decay/shaders/chrome-decay.glsl
-custom-shader-animation = true
+# false = render only on terminal updates (idle GPU stays idle); true = animate continuously
+custom-shader-animation = false
 ```
+
+The symlink **replaces** a static CRT shader line — don't also keep a `custom-shader = shaders/<something>.glsl` line pointing at the same file. Ghostty stacks every `custom-shader` line, so wiring both double-loads the same pass and doubles its GPU cost (see [Power & GPU](#power--gpu)).
 
 Run the script once to create the symlink before launching Ghostty:
 
